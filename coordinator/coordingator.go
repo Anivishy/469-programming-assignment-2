@@ -8,6 +8,7 @@ import (
 	"os"
 	"net"
 	"log"
+	"path/filepath"
 	"sync"
 )
 
@@ -24,31 +25,56 @@ type CoordinatorAPI struct {
 	R int
 	CompleteTaskCount int
 	TasksComplete bool
+	currentPhase common.TaskType
+	jobDir string
 	mu sync.Mutex
 }
 
 func (coord *CoordinatorAPI) GetWork(request common.TaskRequest, response *common.TaskResponse) error {
 	coord.mu.Lock()
 	defer coord.mu.Unlock()
-	for i := range len(coord.Tasks) {
-		if coord.Tasks[i].status == "idle"{
-			response.TaskType = coord.Tasks[i].taskType
-			response.TaskId = coord.Tasks[i].id
-			response.FileName = coord.Tasks[i].file
-			response.ReduceID = -1
-			response.NumMap = coord.M
-			response.NumReduce = coord.R
-			coord.Tasks[i].status = "working"
+
+	*response = common.TaskResponse{
+		TaskType: common.WaitTask,
+		ReduceID: -1,
+		NumMap: coord.M,
+		NumReduce: coord.R,
+	}
+
+	if coord.TasksComplete {
+		if coord.currentPhase == common.MapTask {
+			coord.initializeReduceTasks()
+		} else {
+			response.TaskType = common.DoneTask
 			return nil
 		}
 	}
-	response.TaskType = common.WaitTask
+
+		for i := range len(coord.Tasks) {
+			if coord.Tasks[i].status == "idle"{
+				response.TaskType = coord.Tasks[i].taskType
+				response.TaskId = coord.Tasks[i].id
+				response.FileName = coord.Tasks[i].file
+				if coord.Tasks[i].taskType == common.ReduceTask {
+					response.ReduceID = coord.Tasks[i].id
+				}
+				coord.Tasks[i].status = "working"
+				return nil
+			}
+		}
+
 	return nil
 }
 
 func (coord *CoordinatorAPI) CompleteWork(request common.TaskDoneRequest, response *common.TaskDoneResponse) error{
 	coord.mu.Lock()
 	defer coord.mu.Unlock()
+
+	if request.TaskID < 0 || request.TaskID >= len(coord.Tasks) {
+		response.Complete = false
+		return fmt.Errorf("invalid task id %d", request.TaskID)
+	}
+
 	if coord.Tasks[request.TaskID].status != "complete" {
 		coord.CompleteTaskCount += 1
 		coord.Tasks[request.TaskID].status = "complete"
@@ -60,20 +86,49 @@ func (coord *CoordinatorAPI) CompleteWork(request common.TaskDoneRequest, respon
 	return nil
 }
 
+func (coord *CoordinatorAPI) initializeReduceTasks() {
+	coord.Tasks = nil
+	coord.CompleteTaskCount = 0
+	coord.TasksComplete = false
+	coord.currentPhase = common.ReduceTask
+
+	for i := 0; i < coord.R; i++ {
+		coord.Tasks = append(coord.Tasks, PendingTask{
+			id: i,
+			file: coord.jobDir,
+			taskType: common.ReduceTask,
+			status: "idle",
+		})
+	}
+}
+
 func StartCoordinator(m int, r int, file *os.File) {
 	fmt.Println("Splitting input file...")
 	splitFiles(m, file)
 	fmt.Println("Input file splitting completed.")
-	coord := CoordinatorAPI{}
-	coord.M = m
-	coord.R = r
-	var task_id_counter int = 0
-	for i := range m {
-		coord.Tasks = append(coord.Tasks, PendingTask{task_id_counter, fmt.Sprintf("split-%v", i), common.MapTask, "idle"})
-		task_id_counter ++
+	inputPath, err := filepath.Abs(file.Name())
+	if err != nil {
+		panic(fmt.Sprintf("Failed to resolve input file path: %v", err))
 	}
 
-	err := rpc.Register(&coord)
+	jobDir := filepath.Dir(inputPath)
+
+	coord := CoordinatorAPI{
+		M: m,
+		R: r,
+		currentPhase: common.MapTask,
+		jobDir: jobDir,
+	}
+	for i := 0; i < m; i++ {
+		coord.Tasks = append(coord.Tasks, PendingTask{
+			id: i,
+			file: filepath.Join(jobDir, fmt.Sprintf("split-%v", i)),
+			taskType: common.MapTask,
+			status: "idle",
+		})
+	}
+
+	err = rpc.Register(&coord)
 	if err != nil {
 		panic(fmt.Sprintf("Failed to register RPC service: %v", err))
 	}
@@ -89,6 +144,7 @@ func StartCoordinator(m int, r int, file *os.File) {
 		connection, err := listener.Accept()
 		if err != nil {
 			log.Printf("Failed connection attempt %v", err)
+			continue
 		}
 		fmt.Println("Accepted new worker connection...")
 
@@ -99,6 +155,12 @@ func StartCoordinator(m int, r int, file *os.File) {
 func splitFiles(partitions int, file *os.File){
 	var line_count int = 0
 	var lines_per_partition int = 0
+
+	inputPath, err := filepath.Abs(file.Name())
+	if err != nil {
+		panic(fmt.Sprintf("Error resolving input file path: %v", err))
+	}
+	baseDir := filepath.Dir(inputPath)
 
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan(){
@@ -124,7 +186,6 @@ func splitFiles(partitions int, file *os.File){
 	partition_scanner := bufio.NewScanner(file)
 	var partition_writer *bufio.Writer
 	var partition_file *os.File
-	var err error
 	var completed_partition_count int = 0
 	var lines_parsed int = 0
 
@@ -150,9 +211,9 @@ func splitFiles(partitions int, file *os.File){
 				}
 			}
 
-			partition_file_name := fmt.Sprintf("split-%v", completed_partition_count)
-			partition_file, err = os.OpenFile(partition_file_name, 
-								os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
+				partition_file_name := filepath.Join(baseDir, fmt.Sprintf("split-%v", completed_partition_count))
+				partition_file, err = os.OpenFile(partition_file_name, 
+									os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
 
 			if err != nil{
 				panic(fmt.Sprintf("Error init partition file #%v: %v", 

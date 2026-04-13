@@ -10,6 +10,7 @@ import (
 	"bufio"
 	"sort"
 	"hash/fnv"
+	"path/filepath"
 	"strings"
 	"unicode"
 )
@@ -80,21 +81,23 @@ func main() {
 }
 
 func executeMapTask(task common.TaskResponse) error {
-    inputFile, err := os.Open(task.FileName)
-    if err != nil {
-        return err
-    }
-    defer inputFile.Close()
+	    inputFile, err := os.Open(task.FileName)
+	    if err != nil {
+	        return err
+	    }
+	    defer inputFile.Close()
 
-    writers := make([]*bufio.Writer, task.NumReduce)
-    files := make([]*os.File, task.NumReduce)
+	    baseDir := filepath.Dir(task.FileName)
 
-    for r := 0; r < task.NumReduce; r++ {
-        name := fmt.Sprintf("intermediate-%d-%d", task.TaskId, r)
-        f, err := os.Create(name)
-        if err != nil {
-            return err
-        }
+	    writers := make([]*bufio.Writer, task.NumReduce)
+	    files := make([]*os.File, task.NumReduce)
+
+	    for r := 0; r < task.NumReduce; r++ {
+	        name := filepath.Join(baseDir, fmt.Sprintf("intermediate-%d-%d", task.TaskId, r))
+	        f, err := os.Create(name)
+	        if err != nil {
+	            return err
+	        }
         files[r] = f
         writers[r] = bufio.NewWriter(f)
     }
@@ -145,14 +148,15 @@ func normalizeWord(s string) string {
 
 
 func executeReduceTask(task common.TaskResponse) error {
-    counts := make(map[string]int)
+	    counts := make(map[string]int)
+	    baseDir := task.FileName
 
-    for mapID := 0; mapID < task.NumMap; mapID++ {
-        name := fmt.Sprintf("intermediate-%d-%d", mapID, task.ReduceID)
-        f, err := os.Open(name)
-        if err != nil {
-            return err
-        }
+	    for mapID := 0; mapID < task.NumMap; mapID++ {
+	        name := filepath.Join(baseDir, fmt.Sprintf("intermediate-%d-%d", mapID, task.ReduceID))
+	        f, err := os.Open(name)
+	        if err != nil {
+	            return err
+	        }
 
         scanner := bufio.NewScanner(f)
         for scanner.Scan() {
@@ -173,11 +177,11 @@ func executeReduceTask(task common.TaskResponse) error {
         f.Close()
     }
 
-    outName := fmt.Sprintf("mr-out-%d", task.ReduceID)
-    outFile, err := os.Create(outName)
-    if err != nil {
-        return err
-    }
+	    outName := filepath.Join(baseDir, fmt.Sprintf("mr-out-%d", task.ReduceID))
+	    outFile, err := os.Create(outName)
+	    if err != nil {
+	        return err
+	    }
     defer outFile.Close()
 
     writer := bufio.NewWriter(outFile)
