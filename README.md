@@ -63,3 +63,5 @@ If everything worked, you should end up with:
 Those are the final reducer output files.
 
 You will also see all the generate split and intermediate files if you would like to observer steps in between.
+
+Source for sample input text: `https://tiptap.dev/docs/examples/basics/long-texts`
