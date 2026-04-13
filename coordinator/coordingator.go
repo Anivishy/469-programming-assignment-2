@@ -3,13 +3,67 @@ package coordinator
 import ("os"
 		"bufio"
 		"fmt"
+		"map_reduce/common"
 )
 
-func StartCoordinator(m int, r int, file *os.File) {
-	splitFile(m, file)
+type PendingTask struct {
+	id int
+	file string
+	taskType common.TaskType
+	status string
 }
 
-func splitFile (partitions int, file *os.File){
+type CoordinatorAPI struct {
+	Tasks []PendingTask
+	M int
+	R int
+	CompleteTaskCount int
+	TasksComplete bool
+}
+
+func (coord *CoordinatorAPI) GetWork(request common.TaskRequest, response *common.TaskResponse) error {
+	for i := range len(coord.Tasks) {
+		if coord.Tasks[i].status == "idle"{
+			response.TaskType = coord.Tasks[i].taskType
+			response.TaskId = coord.Tasks[i].id
+			response.FileName = coord.Tasks[i].file
+			response.ReduceID = -1
+			response.NumMap = coord.M
+			response.NumReduce = coord.R
+			coord.Tasks[i].status = "working"
+			return nil
+		}
+	}
+	response.TaskType = common.WaitTask
+	return nil
+}
+
+func (coord *CoordinatorAPI) CompleteWork(request common.TaskDoneRequest, response *common.TaskDoneResponse) error{
+	if coord.Tasks[request.TaskID].status != "complete" {
+		coord.CompleteTaskCount += 1
+		coord.Tasks[request.TaskID].status = "complete"
+	}
+	if coord.CompleteTaskCount == len(coord.Tasks) {
+		coord.TasksComplete = true
+	}
+	response.Complete = true
+	return nil
+}
+
+func StartCoordinator(m int, r int, file *os.File) {
+	splitFiles(m, file)
+	coord := CoordinatorAPI{}
+	coord.M = m
+	coord.R = r
+	var task_id_counter int = 0
+	for i := range m {
+		coord.Tasks = append(coord.Tasks, PendingTask{task_id_counter, fmt.Sprintf("split-%v", i), common.MapTask, "idle"})
+		task_id_counter ++
+	}
+
+}
+
+func splitFiles(partitions int, file *os.File){
 	var line_count int = 0
 	var lines_per_partition int = 0
 
