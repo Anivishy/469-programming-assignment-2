@@ -1,9 +1,14 @@
 package coordinator
 
-import ("os"
-		"bufio"
-		"fmt"
-		"map_reduce/common"
+import (
+	"bufio"
+	"fmt"
+	"map_reduce/common"
+	"net/rpc"
+	"os"
+	"net"
+	"log"
+	"sync"
 )
 
 type PendingTask struct {
@@ -19,9 +24,12 @@ type CoordinatorAPI struct {
 	R int
 	CompleteTaskCount int
 	TasksComplete bool
+	mu sync.Mutex
 }
 
 func (coord *CoordinatorAPI) GetWork(request common.TaskRequest, response *common.TaskResponse) error {
+	coord.mu.Lock()
+	defer coord.mu.Unlock()
 	for i := range len(coord.Tasks) {
 		if coord.Tasks[i].status == "idle"{
 			response.TaskType = coord.Tasks[i].taskType
@@ -39,6 +47,8 @@ func (coord *CoordinatorAPI) GetWork(request common.TaskRequest, response *commo
 }
 
 func (coord *CoordinatorAPI) CompleteWork(request common.TaskDoneRequest, response *common.TaskDoneResponse) error{
+	coord.mu.Lock()
+	defer coord.mu.Unlock()
 	if coord.Tasks[request.TaskID].status != "complete" {
 		coord.CompleteTaskCount += 1
 		coord.Tasks[request.TaskID].status = "complete"
@@ -51,7 +61,9 @@ func (coord *CoordinatorAPI) CompleteWork(request common.TaskDoneRequest, respon
 }
 
 func StartCoordinator(m int, r int, file *os.File) {
+	fmt.Println("Splitting input file...")
 	splitFiles(m, file)
+	fmt.Println("Input file splitting completed.")
 	coord := CoordinatorAPI{}
 	coord.M = m
 	coord.R = r
@@ -61,6 +73,27 @@ func StartCoordinator(m int, r int, file *os.File) {
 		task_id_counter ++
 	}
 
+	err := rpc.Register(&coord)
+	if err != nil {
+		panic(fmt.Sprintf("Failed to register RPC service: %v", err))
+	}
+
+	listener, err := net.Listen("tcp", "localhost:8080")
+	if err != nil {
+		panic(fmt.Sprintf("Failed to listen on port 8080: %v", err))
+	}
+
+	fmt.Println("Server ready to delegate tasks to workers, listening for requests on port 8080")
+
+	for {
+		connection, err := listener.Accept()
+		if err != nil {
+			log.Printf("Failed connection attempt %v", err)
+		}
+		fmt.Println("Accepted new worker connection...")
+
+		go rpc.ServeConn(connection)
+	}
 }
 
 func splitFiles(partitions int, file *os.File){
