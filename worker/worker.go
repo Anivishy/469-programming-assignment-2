@@ -11,21 +11,31 @@ import (
 	"sort"
 	"hash/fnv"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode"
 )
 
 func main() {
+	workerID := os.Getpid()
+	if len(os.Args) > 1 {
+		parsedID, err := strconv.Atoi(os.Args[1])
+		if err != nil {
+			log.Fatalf("invalid worker id %q: %v", os.Args[1], err)
+		}
+		workerID = parsedID
+	}
+
 	client, err := rpc.Dial("tcp", "localhost:8080")
 	if err != nil {
 		log.Fatalf("failed to connect to server: %v", err)
 	}
 	defer client.Close()
 
-	request := common.TaskRequest{1}
-	var response common.TaskResponse
+	request := common.TaskRequest{WorkerID: workerID}
 
 	for {
+		var response common.TaskResponse
 		err = client.Call("CoordinatorAPI.GetWork", request, &response)
 		if err != nil {
 			log.Fatalf("RPC call failed: %v", err)
