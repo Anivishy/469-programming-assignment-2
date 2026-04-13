@@ -30,7 +30,7 @@ This will:
 
 ## Start the workers
 
-Open 3 more terminals and run these from the project root:
+Open 3 more terminals and run these from the worker dir found in the project root:
 
 ```powershell
 go run worker.go 1
