@@ -1,0 +1,86 @@
+services:
+  coordinator:
+    build:
+      context: .
+      target: coordinator
+    env_file:
+      - ./docker-data/docker.env
+    environment:
+      PRE_SPLIT_INPUT: "1"
+      COORDINATOR_LISTEN_ADDR: ":8080"
+
+  worker1:
+    build:
+      context: .
+      target: worker
+    command: ["1"]
+    depends_on:
+      - coordinator
+    env_file:
+      - ./docker-data/docker.env
+    environment:
+      WORKER_ID: "1"
+      COORDINATOR_ADDR: "coordinator:8080"
+      WORKER_DATA_DIR: "/data"
+      WORKER_HOST_PREFIX: "worker"
+      WORKER_RPC_PORT: "9090"
+      KEEP_ALIVE: "1"
+    volumes:
+      - ./docker-data/worker-1:/data
+
+  worker2:
+    build:
+      context: .
+      target: worker
+    command: ["2"]
+    depends_on:
+      - coordinator
+    env_file:
+      - ./docker-data/docker.env
+    environment:
+      WORKER_ID: "2"
+      COORDINATOR_ADDR: "coordinator:8080"
+      WORKER_DATA_DIR: "/data"
+      WORKER_HOST_PREFIX: "worker"
+      WORKER_RPC_PORT: "9090"
+      KEEP_ALIVE: "1"
+    volumes:
+      - ./docker-data/worker-2:/data
+
+  worker3:
+    build:
+      context: .
+      target: worker
+    command: ["3"]
+    depends_on:
+      - coordinator
+    env_file:
+      - ./docker-data/docker.env
+    environment:
+      WORKER_ID: "3"
+      COORDINATOR_ADDR: "coordinator:8080"
+      WORKER_DATA_DIR: "/data"
+      WORKER_HOST_PREFIX: "worker"
+      WORKER_RPC_PORT: "9090"
+      KEEP_ALIVE: "1"
+    volumes:
+      - ./docker-data/worker-3:/data
+
+  worker4:
+    build:
+      context: .
+      target: worker
+    command: ["4"]
+    depends_on:
+      - coordinator
+    env_file:
+      - ./docker-data/docker.env
+    environment:
+      WORKER_ID: "4"
+      COORDINATOR_ADDR: "coordinator:8080"
+      WORKER_DATA_DIR: "/data"
+      WORKER_HOST_PREFIX: "worker"
+      WORKER_RPC_PORT: "9090"
+      KEEP_ALIVE: "1"
+    volumes:
+      - ./docker-data/worker-4:/data

@@ -1,0 +1,7 @@
+.git
+.gocache
+bin
+docker-data
+mr-out-*
+intermediate-*
+split-*

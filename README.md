@@ -1,65 +1,49 @@
-# Project 2
+# Project 2 Docker Setup
 
-## Usage
+This branch keeps the existing coordinator/worker structure, but runs the system in Docker containers with worker-to-worker intermediate data transfer over RPC.
 
-This project is meant to be run with 1 coordinator and 3 workers in separate terminals.
+## What changed
 
-Before starting, make sure you are in the project root:
+- The coordinator still assigns tasks, but map and reduce tasks are now pinned to the worker that owns the needed local files.
+- Each worker runs its own RPC server so map workers can send `intermediate-*` data directly to the reducer-owner worker.
+- Reduce tasks only read local files inside that worker container.
+- Docker Compose runs 1 coordinator container and 4 worker containers.
 
-```powershell
-cd path\to\469-programming-assignment-2
-```
+## Prepare input data
 
-If you want a clean run, delete the old generated files first:
-
-Also make sure nothing else is already using port `8080`.
-
-## Start the coordinator
-
-Open the first terminal and run:
+The assignment requires the large input file to be split into 64 MB parts and divided across workers. Use the prep tool to generate `docker-data/` before starting Docker:
 
 ```powershell
-go run main.go
+go run ./tools/prep_docker_data -input C:\path\to\large-input.txt
 ```
 
-This will:
-
-- split `input.txt` into `split-*`
-- start the coordinator RPC server on port `8080`
-- wait for workers to ask for tasks
-
-## Start the workers
-
-Open 3 more terminals and run these from the project root:
+Optional flags:
 
 ```powershell
-go run worker.go 1
+go run ./tools/prep_docker_data -input C:\path\to\large-input.txt -workers 4 -reducers 4 -chunk-mb 64
 ```
+
+This creates:
+
+- `docker-data/worker-1` through `docker-data/worker-4`
+- `docker-data/docker.env`
+
+The generated `docker.env` file tells the coordinator how many map tasks were created.
+
+## Run with Docker
+
+From the project root:
 
 ```powershell
-go run worker.go 2
+docker compose up --build
 ```
 
-```powershell
-go run worker.go 3
-```
+## Output files
 
-Each worker will:
+Each worker stores its own local files in its mounted `docker-data/worker-*` directory.
 
-- connect to the coordinator
-- ask for work in a loop
-- run map tasks first (handled by coordinator)
-- then run reduce tasks
-- exit once the coordinator returns `DoneTask`
+- map input splits stay in the worker directory that owns them
+- received intermediate files are written there as `intermediate-mapID-reduceID`
+- final reducer output files are written as `mr-out-reduceID`
 
-## Result
-
-If everything worked, you should end up with:
-
-- `mr-out-0`
-- `mr-out-1`
-- `mr-out-2`
-
-Those are the final reducer output files.
-
-You will also see all the generate split and intermediate files if you would like to observer steps in between.
+With 4 workers and 4 reducers, the final outputs will be distributed across the worker directories according to reducer ownership.
