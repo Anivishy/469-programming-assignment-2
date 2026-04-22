@@ -13,6 +13,8 @@ This branch keeps the existing coordinator/worker structure, but runs the system
 
 The assignment requires the large input file to be split into 64 MB parts and divided across workers. Use the prep tool to generate `docker-data/` before starting Docker:
 
+There is also a helper python script, `generate_random_words.py`, in the tools dir which can be called to generate 1 GB text file of a bunch of words.
+
 ```powershell
 go run ./tools/prep_docker_data -input C:\path\to\large-input.txt
 ```
@@ -47,3 +49,5 @@ Each worker stores its own local files in its mounted `docker-data/worker-*` dir
 - final reducer output files are written as `mr-out-reduceID`
 
 With 4 workers and 4 reducers, the final outputs will be distributed across the worker directories according to reducer ownership.
+
+Also please note that the coordinator and workers all have keep alive set to true, so you know that the program is complete when there are mr-out files in each of the worker dirs.

@@ -1,3 +1,4 @@
 /bin
 .gocache
 docker-data/
+big-input.txt
